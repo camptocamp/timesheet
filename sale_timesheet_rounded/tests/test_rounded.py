@@ -227,6 +227,28 @@ class TestRounded(TestCommonSaleTimesheet):
         self.assertAlmostEqual(self.sale_order.order_line.qty_to_invoice, 4.0)
         self.assertAlmostEqual(self.sale_order.order_line.qty_invoiced, 0)
 
+    def test_sale_order_qty_rounded_zero(self):
+        # A rounded amount of 0.0 must be used as is,
+        # not replaced by the unrounded unit_amount
+        self.create_analytic_line(unit_amount=1.5, unit_amount_rounded=0.0)
+        self.create_analytic_line(unit_amount=1.5, unit_amount_rounded=0.0)
+        self.assertAlmostEqual(self.sale_order.order_line.qty_delivered, 0.0)
+        self.assertAlmostEqual(self.sale_order.order_line.qty_to_invoice, 0.0)
+
+    def test_analytic_line_read_group_rounded_zero(self):
+        line = self.create_analytic_line(unit_amount=1.5, unit_amount_rounded=0.0)
+        groupby = ["product_uom_id", "so_line"]
+        aggregates = ["unit_amount:sum"]
+        data = line.with_context(timesheet_rounding=True)._read_group(
+            [("id", "=", line.id)], groupby, aggregates
+        )
+        self.assertEqual(data[0][len(groupby)], 0.0)
+
+    def test_analytic_line_read_rounded_zero(self):
+        line = self.create_analytic_line(unit_amount=1.5, unit_amount_rounded=0.0)
+        res = line.with_context(timesheet_rounding=True).read(["unit_amount"])
+        self.assertEqual(res[0]["unit_amount"], 0.0)
+
     def test_calc_rounded_amount_method(self):
         aal = self.env["account.analytic.line"]
         rounding_unit = 0.25
@@ -397,8 +419,8 @@ class TestRounded(TestCommonSaleTimesheet):
     def test_read_group_with_zero_rounded_amount(self):
         """Test _read_group when unit_amount_rounded is 0.
 
-        When unit_amount_rounded is 0 or False, the original unit_amount
-        should not be replaced in the aggregation result.
+        A zero rounded amount must replace the original unit_amount
+        in the aggregation result.
         """
         line = self.env["account.analytic.line"]
         # Create line with unit_amount_rounded = 0
@@ -414,10 +436,9 @@ class TestRounded(TestCommonSaleTimesheet):
             groupby,
             aggregates,
         )
-        # When unit_amount_rounded is 0, unit_amount should remain as is
-        # The line 115 condition is False, so no replacement happens
+        # A zero rounded amount must not fall back to the original amount.
         self.assertEqual(
-            data[0][len(groupby) + aggregates.index("unit_amount:sum")], 1.0
+            data[0][len(groupby) + aggregates.index("unit_amount:sum")], 0.0
         )
 
     def test_read_group_without_timesheet_rounding_context(self):
@@ -501,13 +522,13 @@ class TestRounded(TestCommonSaleTimesheet):
     def test_read_with_zero_unit_amount_rounded(self):
         """Test read when unit_amount_rounded is 0.
 
-        When unit_amount_rounded is 0, it should not replace unit_amount.
+        When unit_amount_rounded is 0, it must replace unit_amount.
         """
         line = self.create_analytic_line(unit_amount=1)
         line.unit_amount_rounded = 0
         result = line.with_context(timesheet_rounding=True).read(["unit_amount"])
-        # When unit_amount_rounded is 0, unit_amount should not be replaced
-        self.assertEqual(result[0]["unit_amount"], 1.0)
+        # A zero rounded amount must not fall back to the original amount.
+        self.assertEqual(result[0]["unit_amount"], 0.0)
         self.assertEqual(result[0]["unit_amount_rounded"], 0.0)
 
     def test_wizard_create_invoices_with_timesheet_no_recompute(self):
